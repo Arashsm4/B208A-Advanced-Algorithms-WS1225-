@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Berlin Transit Pathfinding</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #1a1a2e; color: #eee;
+           height: 100vh; display: flex; flex-direction: column; }
+    #header { background: linear-gradient(135deg, #16213e, #0f3460); padding: 14px 22px;
+              display: flex; align-items: center; gap: 14px;
+              box-shadow: 0 2px 10px rgba(0,0,0,.5); z-index: 999; flex-shrink: 0; }
+    #header h1 { font-size: 1.15rem; font-weight: 700; color: #e2e8f0; }
+    #header p  { font-size: 0.76rem; color: #94a3b8; margin-top: 2px; }
+    .badge { background: #0f3460; border: 1px solid #334155; border-radius: 20px;
+             padding: 3px 12px; font-size: 0.72rem; color: #7dd3fc; white-space: nowrap; }
+    #main { display: flex; flex: 1; overflow: hidden; }
+    #map  { flex: 1; min-width: 0; }
+    #sidebar { width: 320px; min-width: 320px; background: #16213e; overflow-y: auto;
+               padding: 14px; border-left: 1px solid #334155;
+               display: flex; flex-direction: column; gap: 10px; }
+    .panel { background: #0f3460; border-radius: 10px; padding: 12px; border: 1px solid #1e3a5f; }
+    .panel h3 { font-size: 0.74rem; font-weight: 700; text-transform: uppercase;
+                letter-spacing: .08em; color: #7dd3fc; margin-bottom: 8px; }
+    .node-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.81rem; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+    .sc-card { border-radius: 8px; padding: 9px 11px; margin: 4px 0;
+               background: #1a2a4a; border-left: 4px solid #ccc;
+               cursor: pointer; transition: background .15s; }
+    .sc-card:hover { background: #253a5e; }
+    .sc-title { font-size: 0.82rem; font-weight: 600; }
+    .sc-path  { font-size: 0.71rem; color: #94a3b8; margin-top: 3px; word-break: break-word; }
+    .sc-info  { font-size: 0.74rem; color: #4ade80; margin-top: 4px; font-weight: 600; }
+    .btn { background: #1e3a5f; border: 1px solid #334155; border-radius: 6px;
+           color: #e2e8f0; padding: 6px 10px; font-size: 0.76rem;
+           cursor: pointer; transition: background .15s; width: 100%; margin-top: 5px; }
+    .btn:hover { background: #253a5e; }
+    .btn.on { background: #0ea5e9; border-color: #0ea5e9; color: #fff; }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #0f3460; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  </style>
+</head>
+<body>
+<div id="header">
+  <div>
+    <h1>&#x1F687; Berlin Transit Pathfinding</h1>
+    <p>Dijkstra &amp; A* Route Explorer &nbsp;|&nbsp; Edge weights = travel time (min)</p>
+  </div>
+  <span class="badge">6 Nodes &bull; 9 Edges</span>
+</div>
+<div id="main">
+  <div id="map"></div>
+  <div id="sidebar">
+    <div class="panel"><h3>Network Nodes</h3><div id="node-list"></div></div>
+    <div class="panel">
+      <h3>Toggle Layers</h3>
+      <button class="btn on" id="btn-edges"   onclick="toggleLayer('edges')">Network Edges</button>
+      <button class="btn on" id="btn-weights" onclick="toggleLayer('weights')">Edge Weights</button>
+    </div>
+    <div class="panel">
+      <h3>Scenario Routes</h3>
+      <p style="font-size:0.72rem;color:#94a3b8;margin-bottom:6px">Click a card to highlight its route on the map.</p>
+      <div id="sc-list"></div>
+    </div>
+    <div class="panel" style="font-size:0.74rem;color:#94a3b8;line-height:1.7">
+      <h3>Info</h3>
+      Primary algorithm: <b style="color:#7dd3fc">Dijkstra</b><br>
+      Comparison: <b style="color:#f87171">A*</b><br>
+      Time: O(m log n) &nbsp; Space: O(n + m)<br>
+      n = 6 nodes, m = 9 edges
+    </div>
+  </div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  var NODES     = [{"name": "Theodor-Heuss-Platz", "label": "Home", "lat": 52.5066, "lon": 13.2933, "color": "#e74c3c", "sym": "&#x1F3E0;"}, {"name": "GISMA Berlin", "label": "University", "lat": 52.4985, "lon": 13.3762, "color": "#3498db", "sym": "&#x1F393;"}, {"name": "Charité Mitte", "label": "Hospital", "lat": 52.5258, "lon": 13.3773, "color": "#2ecc71", "sym": "&#x1F3E5;"}, {"name": "Siemens Berlin", "label": "Work", "lat": 52.5352, "lon": 13.2706, "color": "#f39c12", "sym": "&#x1F3E2;"}, {"name": "Nollendorfplatz", "label": "NachBar", "lat": 52.4991, "lon": 13.3538, "color": "#9b59b6", "sym": "&#x1F37A;"}, {"name": "Tempelhof", "label": "Friends", "lat": 52.472, "lon": 13.384, "color": "#e91e63", "sym": "&#x1F465;"}];
+  var EDGES     = [{"from": "Theodor-Heuss-Platz", "to": "Nollendorfplatz", "weight": 12, "line": "U2", "coords": [[52.5066, 13.2933], [52.4991, 13.3538]], "midLat": 52.502849999999995, "midLon": 13.323550000000001}, {"from": "Theodor-Heuss-Platz", "to": "GISMA Berlin", "weight": 16, "line": "U2 / S-Bahn", "coords": [[52.5066, 13.2933], [52.4985, 13.3762]], "midLat": 52.50255, "midLon": 13.33475}, {"from": "Theodor-Heuss-Platz", "to": "Siemens Berlin", "weight": 15, "line": "S-Bahn / U2", "coords": [[52.5066, 13.2933], [52.5352, 13.2706]], "midLat": 52.5209, "midLon": 13.28195}, {"from": "GISMA Berlin", "to": "Charité Mitte", "weight": 10, "line": "S1 / Walk", "coords": [[52.4985, 13.3762], [52.5258, 13.3773]], "midLat": 52.51215, "midLon": 13.376750000000001}, {"from": "GISMA Berlin", "to": "Tempelhof", "weight": 12, "line": "U6 / S-Bahn", "coords": [[52.4985, 13.3762], [52.472, 13.384]], "midLat": 52.48525, "midLon": 13.3801}, {"from": "Charité Mitte", "to": "Nollendorfplatz", "weight": 10, "line": "U2 / U6", "coords": [[52.5258, 13.3773], [52.4991, 13.3538]], "midLat": 52.51245, "midLon": 13.365549999999999}, {"from": "Charité Mitte", "to": "Siemens Berlin", "weight": 25, "line": "U7 / S-Bahn", "coords": [[52.5258, 13.3773], [52.5352, 13.2706]], "midLat": 52.5305, "midLon": 13.32395}, {"from": "Siemens Berlin", "to": "Nollendorfplatz", "weight": 19, "line": "U2 / U7", "coords": [[52.5352, 13.2706], [52.4991, 13.3538]], "midLat": 52.51715, "midLon": 13.3122}, {"from": "Nollendorfplatz", "to": "Tempelhof", "weight": 18, "line": "U4 / Bus", "coords": [[52.4991, 13.3538], [52.472, 13.384]], "midLat": 52.48555, "midLon": 13.3689}];
+  var SCENARIOS = [{"label": "Home -> Hospital", "path": "Theodor-Heuss-Platz &rarr; Nollendorfplatz &rarr; Charité Mitte", "cost": 22.0, "coords": [[52.5066, 13.2933], [52.4991, 13.3538], [52.5258, 13.3773]]}, {"label": "NachBar -> Work", "path": "Nollendorfplatz &rarr; Siemens Berlin", "cost": 19.0, "coords": [[52.4991, 13.3538], [52.5352, 13.2706]]}, {"label": "University -> Friends", "path": "GISMA Berlin &rarr; Tempelhof", "cost": 12.0, "coords": [[52.4985, 13.3762], [52.472, 13.384]]}, {"label": "Home -> University", "path": "Theodor-Heuss-Platz &rarr; GISMA Berlin", "cost": 16.0, "coords": [[52.5066, 13.2933], [52.4985, 13.3762]]}, {"label": "Work -> NachBar", "path": "Siemens Berlin &rarr; Nollendorfplatz", "cost": 19.0, "coords": [[52.5352, 13.2706], [52.4991, 13.3538]]}];
+  var ROUTE_COLORS = ['#e74c3c','#2980b9','#27ae60','#d35400','#8e44ad'];
+
+  if (typeof L === 'undefined') {
+    document.getElementById('map').innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:center;height:100%;'
+      + 'background:#16213e;color:#94a3b8;text-align:center;padding:40px">'
+      + '<div><p style="font-size:1.1rem;color:#ef4444;margin-bottom:8px">Map library not loaded</p>'
+      + '<p>Open this file in a browser with an internet connection (requires Leaflet CDN).</p></div></div>';
+    buildSidebar();
+    return;
+  }
+
+  var map = L.map('map', { center: [52.505, 13.335], zoom: 13 });
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+    subdomains: 'abcd', maxZoom: 19
+  }).addTo(map);
+
+  var edgeGroup   = L.layerGroup().addTo(map);
+  var weightGroup = L.layerGroup().addTo(map);
+
+  EDGES.forEach(function (e) {
+    L.polyline(e.coords, { color: '#4a6fa5', weight: 2.5, opacity: 0.7, dashArray: '7 5' })
+      .bindTooltip(e.from + ' &#x2194; ' + e.to + '<br>' + e.weight + ' min &bull; ' + e.line, { sticky: true })
+      .addTo(edgeGroup);
+    var wIcon = L.divIcon({
+      html: '<div style="font-size:10px;color:#94a3b8;background:#16213e;'
+            + 'padding:1px 5px;border-radius:4px;border:1px solid #334155;white-space:nowrap">'
+            + e.weight + 'm</div>',
+      className: '', iconSize: [36, 16], iconAnchor: [18, 8]
+    });
+    L.marker([e.midLat, e.midLon], { icon: wIcon }).addTo(weightGroup);
+  });
+
+  var routeGroups = SCENARIOS.map(function (s, i) {
+    var g = L.layerGroup();
+    L.polyline(s.coords, { color: ROUTE_COLORS[i % ROUTE_COLORS.length], weight: 5, opacity: 0.92 })
+      .bindTooltip('<b>' + s.label + '</b><br>' + s.cost + ' min', { sticky: true })
+      .addTo(g);
+    return g;
+  });
+
+  var activeRoute = -1;
+  window.showRoute = function (i) {
+    routeGroups.forEach(function (g, idx) { if (map.hasLayer(g)) map.removeLayer(g); });
+    if (activeRoute !== i) { routeGroups[i].addTo(map); activeRoute = i; }
+    else { activeRoute = -1; }
+    document.querySelectorAll('.sc-card').forEach(function (c, idx) {
+      c.style.opacity = (activeRoute === -1 || idx === activeRoute) ? '1' : '0.4';
+    });
+  };
+
+  NODES.forEach(function (n) {
+    var icon = L.divIcon({
+      html: '<div style="background:' + n.color + ';color:#fff;border-radius:50%;'
+            + 'width:40px;height:40px;display:flex;align-items:center;justify-content:center;'
+            + 'font-size:18px;box-shadow:0 3px 10px rgba(0,0,0,.5);'
+            + 'border:2.5px solid rgba(255,255,255,.7)">' + n.sym + '</div>',
+      className: '', iconSize: [40, 40], iconAnchor: [20, 20]
+    });
+    L.marker([n.lat, n.lon], { icon: icon })
+      .bindPopup('<b style="font-size:14px">' + n.sym + ' ' + n.name + '</b><br>'
+                 + '<span style="color:#666">Role: ' + n.label + '</span><br>'
+                 + '<span style="color:#888;font-size:11px">'
+                 + n.lat.toFixed(4) + ', ' + n.lon.toFixed(4) + '</span>')
+      .bindTooltip(n.name + ' (' + n.label + ')')
+      .addTo(map);
+  });
+
+  var layerMap = { edges: edgeGroup, weights: weightGroup };
+  window.toggleLayer = function (name) {
+    var btn = document.getElementById('btn-' + name);
+    if (map.hasLayer(layerMap[name])) { map.removeLayer(layerMap[name]); btn.classList.remove('on'); }
+    else { map.addLayer(layerMap[name]); btn.classList.add('on'); }
+  };
+
+  buildSidebar();
+
+  function buildSidebar() {
+    var nl = document.getElementById('node-list');
+    NODES.forEach(function (n) {
+      nl.innerHTML += '<div class="node-row">'
+        + '<div class="dot" style="background:' + n.color + '"></div>'
+        + '<span><b>' + n.sym + ' ' + n.label + '</b> &mdash; ' + n.name + '</span></div>';
+    });
+    var sl = document.getElementById('sc-list');
+    SCENARIOS.forEach(function (s, i) {
+      sl.innerHTML += '<div class="sc-card" style="border-left-color:'
+        + ROUTE_COLORS[i % ROUTE_COLORS.length] + '" onclick="showRoute(' + i + ')">'
+        + '<div class="sc-title">S' + (i + 1) + ': ' + s.label + '</div>'
+        + '<div class="sc-path">' + s.path + '</div>'
+        + '<div class="sc-info">&#x23F1; ' + s.cost + ' min</div></div>';
+    });
+  }
+})();
+</script>
+</body>
+</html>
